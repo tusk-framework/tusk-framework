@@ -41,6 +41,7 @@ class QueueWorkerCommand extends Command
 
         $queue = $this->container->get(QueueInterface::class);
 
+        /** @phpstan-ignore-next-line */
         while (true) {
             $job = $queue->pop();
 
