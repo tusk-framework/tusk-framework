@@ -1,12 +1,15 @@
 parameters:
-    level: 4
+    level: 5
+    treatPhpDocTypesAsCertain: false
     paths:
         - tusk-cli/src
         - tusk-cloud/src
+        - tusk-config/src
         - tusk-contracts/src
         - tusk-core/src
         - tusk-data/src
         - tusk-events/src
         - tusk-runtime/src
         - tusk-security/src
+        - tusk-validation/src
         - tusk-web/src
