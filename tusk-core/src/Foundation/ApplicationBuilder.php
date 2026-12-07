@@ -62,7 +62,16 @@ class ApplicationBuilder
     /** @var array<string, list<class-string<CustomValidatorInterface>>> */
     private array $validators = [];
 
+    private ?string $compiledDirectory = null;
+
     public function __construct(private string $basePath) {}
+
+    public function withCompiledArtifacts(string $directory = '.tusk'): self
+    {
+        $this->compiledDirectory = trim($directory, "/\\");
+
+        return $this;
+    }
 
     public function basePath(): string
     {
@@ -143,6 +152,20 @@ class ApplicationBuilder
         $container->instance(ResiliencePipelineFactory::class, $resilienceFactory);
         $container->instance(ResilienceRuntime::class, $resilienceRuntime);
         $router = new Router;
+        $usedCompiledRouter = false;
+        if ($this->compiledDirectory !== null && $this->compiledDirectory !== '') {
+            $compiledRouterPath = ($this->basePath).DIRECTORY_SEPARATOR.$this->compiledDirectory.DIRECTORY_SEPARATOR.'CompiledRouter.php';
+            if (is_file($compiledRouterPath)) {
+                require_once $compiledRouterPath;
+                if (class_exists('Tusk\\Compiled\\CompiledRouter')) {
+                    $compiledRouter = new \Tusk\Compiled\CompiledRouter;
+                    if ($compiledRouter instanceof RouterInterface) {
+                        $router = $compiledRouter;
+                        $usedCompiledRouter = true;
+                    }
+                }
+            }
+        }
         $root = realpath($this->basePath);
         $controllerPaths = array_map(
             fn (string $directory): string => preg_match('~^(?:[a-zA-Z]:[/\\\\]|/)~', $directory)
@@ -150,7 +173,7 @@ class ApplicationBuilder
                 : ($root ?: $this->basePath).DIRECTORY_SEPARATOR.$directory,
             array_values(array_unique($this->controllers)),
         );
-        $controllerClasses = $this->discoverControllers($controllerPaths);
+        $controllerClasses = $usedCompiledRouter ? [] : $this->discoverControllers($controllerPaths);
         if ($this->jobs !== []) {
             if (! array_key_exists('runtime', $values)) {
                 $values['runtime'] = [];
@@ -233,9 +256,10 @@ class ApplicationBuilder
             }
         }
 
-        $this->registerDiscoveredRoutes($router, $controllerClasses);
-
-        $this->compileRouteMetadata($router, $container, $metadataRegistry);
+        if ($router instanceof Router) {
+            $this->registerDiscoveredRoutes($router, $controllerClasses);
+            $this->compileRouteMetadata($router, $container, $metadataRegistry);
+        }
         $this->registerValidators($container, $customValidatorRegistry);
         $metadataRegistry->seal();
         $customValidatorRegistry->seal();

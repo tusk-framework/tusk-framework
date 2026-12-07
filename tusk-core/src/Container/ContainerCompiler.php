@@ -121,6 +121,8 @@ class ContainerCompiler
         }
 
         $code .= "    public function has(string \$id): bool\n    {\n";
+        $code .= "        if (\$id === TuskContainerInterface::class || \$id === ContainerInterface::class || isset(\$this->singletonInstances[\$id])) {\n";
+        $code .= "            return true;\n        }\n\n";
         $code .= "        return in_array(\$id, [\n";
         $allIds = array_unique(array_merge(
             array_map(static fn (array $definition): string => $definition['provides'] ?? $definition['class'], $definitions),

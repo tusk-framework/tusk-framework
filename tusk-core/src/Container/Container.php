@@ -141,6 +141,14 @@ class Container implements ContainerInterface
      */
     private function resolve(string $className): object
     {
+        foreach ($this->resolvingStack as $resolving) {
+            if ($resolving['class'] === $className) {
+                $chain = array_map(static fn (array $entry): string => $entry['class'], $this->resolvingStack);
+                $chain[] = $className;
+                throw new RuntimeException('Circular dependency detected: '.implode(' -> ', $chain));
+            }
+        }
+
         $scope = $this->scopes[$className] ?? 'singleton';
         if (in_array($scope, ['request', 'job'], true)) {
             foreach ($this->resolvingStack as $parent) {
