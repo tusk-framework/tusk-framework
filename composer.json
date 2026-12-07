@@ -79,6 +79,6 @@
         "tusk/config": "self.version",
         "tusk/cli": "self.version"
     },
-    "minimum-stability": "dev",
+    "minimum-stability": "stable",
     "prefer-stable": true
 }
