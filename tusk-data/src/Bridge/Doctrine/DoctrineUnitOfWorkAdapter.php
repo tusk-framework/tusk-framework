@@ -3,6 +3,8 @@
 namespace Tusk\Data\Bridge\Doctrine;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Tusk\Contracts\Attributes\OnJobEnd;
+use Tusk\Contracts\Attributes\OnRequestEnd;
 use Tusk\Contracts\Attributes\Service;
 use Tusk\Contracts\Data\UnitOfWorkInterface;
 
@@ -36,6 +38,15 @@ class DoctrineUnitOfWorkAdapter implements UnitOfWorkInterface
 
     public function clear(): void
     {
-        $this->entityManager->clear();
+        if ($this->entityManager->isOpen()) {
+            $this->entityManager->clear();
+        }
+    }
+
+    #[OnRequestEnd]
+    #[OnJobEnd]
+    public function onLifecycleEnd(): void
+    {
+        $this->clear();
     }
 }

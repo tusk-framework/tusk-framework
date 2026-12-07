@@ -40,13 +40,18 @@ class ContainerCompiler
         $code .= "            ContainerInterface::class => \$this,\n";
 
         $aliasMap = [];
+        $scopeById = [];
         foreach ($definitions as $def) {
             $class = $def['class'];
             $provides = $def['provides'] ?? $class;
+            $scope = $def['scope'] ?? 'singleton';
+            $scopeById[$class] = $scope;
+            $scopeById[$provides] = $scope;
             $code .= '            '.var_export($provides, true)." => \$this->resolve_{$this->sanitizeName($class)}(),\n";
 
             foreach ($def['interfaces'] ?? [] as $interface) {
                 $aliasMap[$interface] = $provides;
+                $scopeById[$interface] = $scope;
             }
         }
 
@@ -63,6 +68,16 @@ class ContainerCompiler
             $isFactory = $def['is_factory'] ?? false;
             $scope = $def['scope'] ?? 'singleton';
             $deps = $def['dependencies'] ?? [];
+            if (in_array($scope, ['singleton', 'worker'], true)) {
+                foreach ($deps as $dep) {
+                    $depScope = $scopeById[$dep] ?? null;
+                    if (in_array($depScope, ['request', 'job'], true)) {
+                        throw new \RuntimeException(
+                            "Captive dependency detected: {$scope}-scoped service {$class} cannot depend on {$depScope}-scoped service {$dep}."
+                        );
+                    }
+                }
+            }
             $optionalDependencies = $def['optional_dependencies'] ?? [];
             $depString = implode(', ', array_map(
                 fn (string $dependency): string => in_array($dependency, $optionalDependencies, true)

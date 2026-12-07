@@ -70,4 +70,26 @@ class DoctrineIntegrationTest extends TestCase
         $this->assertNotNull($retrieved);
         $this->assertEquals("Jackson", $retrieved->name);
     }
+
+    public function testPersistentWorkerIsolatesIdentityMapAndRecoversFromClosedEntityManager(): void
+    {
+        $factory = new EntityManagerFactory($this->em->getConnection());
+
+        $em1 = $factory();
+        $user = new TestUser();
+        $user->name = 'Request1';
+        $em1->persist($user);
+        $em1->flush();
+        $em1->close();
+        $this->assertFalse($em1->isOpen());
+
+        $em2 = $factory();
+        $this->assertTrue($em2->isOpen());
+        $this->assertNotSame($em1, $em2);
+        $this->assertFalse($em2->contains($user));
+
+        $reloaded = $em2->find(TestUser::class, $user->id);
+        $this->assertNotNull($reloaded);
+        $this->assertSame('Request1', $reloaded->name);
+    }
 }

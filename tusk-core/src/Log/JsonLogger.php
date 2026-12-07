@@ -13,10 +13,25 @@ use Tusk\Contracts\Attributes\Service;
 #[Service(scope: 'singleton')]
 class JsonLogger extends AbstractLogger
 {
+    private const SENSITIVE_KEYS = [
+        'password',
+        'passwd',
+        'secret',
+        'token',
+        'authorization',
+        'api_key',
+        'apikey',
+        'access_token',
+        'refresh_token',
+        'private_key',
+        'cookie',
+        'set-cookie',
+    ];
+
     public function __construct(
         private string $channel = 'app',
         private string $level = LogLevel::DEBUG,
-        private string $outputStream = 'php://stdout',
+        private string $outputStream = 'php://stderr',
         private string $errorStream = 'php://stderr'
     ) {}
 
@@ -77,6 +92,11 @@ class JsonLogger extends AbstractLogger
     {
         $formatted = [];
         foreach ($context as $key => $value) {
+            if (is_string($key) && in_array(strtolower($key), self::SENSITIVE_KEYS, true)) {
+                $formatted[$key] = '[REDACTED]';
+                continue;
+            }
+
             if ($value instanceof \Throwable) {
                 $formatted[$key] = [
                     'class'   => get_class($value),
@@ -85,6 +105,8 @@ class JsonLogger extends AbstractLogger
                     'file'    => $value->getFile() . ':' . $value->getLine(),
                     'trace'   => explode("\n", $value->getTraceAsString()),
                 ];
+            } elseif (is_array($value)) {
+                $formatted[$key] = $this->formatContext($value);
             } else {
                 $formatted[$key] = $value;
             }

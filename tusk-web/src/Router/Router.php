@@ -96,7 +96,8 @@ class Router implements RouterInterface
 
         // 2. Try pattern matching for routes with placeholders (e.g. /users/{id})
         foreach ($this->routes[$method] ?? [] as $path => $route) {
-            $pattern = preg_replace('/\{([^}]+)\}/', '(?P<$1>[^/]+)', $path);
+            $quotedPath = preg_quote($path, '#');
+            $pattern = preg_replace('/\\\\\{([^}]+)\\\\\}/', '(?P<$1>[^/]+)', $quotedPath);
             $pattern = '#^'.$pattern.'$#';
 
             if (preg_match($pattern, $uri, $matches)) {

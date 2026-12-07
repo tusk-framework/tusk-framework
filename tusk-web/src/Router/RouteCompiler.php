@@ -108,6 +108,13 @@ class RouteCompiler
 
     public function compile(array $routes, string $namespace = 'Tusk\Compiled', string $className = 'CompiledRouter'): string
     {
+        if (! preg_match('/^[A-Za-z_][A-Za-z0-9_\\\\]*$/', $namespace)) {
+            throw new \InvalidArgumentException("Invalid compiled router namespace: {$namespace}");
+        }
+        if (! preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $className)) {
+            throw new \InvalidArgumentException("Invalid compiled router class name: {$className}");
+        }
+
         $code = "<?php\n\n";
         $code .= "namespace $namespace;\n\n";
         $code .= "use Tusk\\Web\\Router\\RouterInterface;\n";
@@ -125,15 +132,17 @@ class RouteCompiler
                 continue;
             }
 
-            $code .= "            case '$httpMethod':\n";
+            $methodExport = var_export((string) $httpMethod, true);
+            $code .= "            case {$methodExport}:\n";
             foreach ($paths as $pattern => $info) {
-                $class = $info['class'];
-                $methodName = $info['method'];
+                $patternExport = var_export((string) $pattern, true);
+                $classExport = var_export((string) $info['class'], true);
+                $methodNameExport = var_export((string) $info['method'], true);
                 $middleware = var_export($info['middleware'], true);
 
-                $code .= "                if (preg_match('$pattern', \$uri, \$matches)) {\n";
+                $code .= "                if (preg_match({$patternExport}, \$uri, \$matches)) {\n";
                 $code .= "                    \$params = array_filter(\$matches, 'is_string', ARRAY_FILTER_USE_KEY);\n";
-                $code .= "                    return new RouteMatch('$class', '$methodName', \$params, $middleware);\n";
+                $code .= "                    return new RouteMatch({$classExport}, {$methodNameExport}, \$params, $middleware);\n";
                 $code .= "                }\n";
             }
             $code .= "                break;\n";
