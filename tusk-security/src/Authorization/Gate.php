@@ -21,8 +21,11 @@ class Gate
 
     public function allows(string $attribute, mixed $subject = null): bool
     {
-        $user = $this->guard->user();
+        return $this->allowsForUser($this->guard->user(), $attribute, $subject);
+    }
 
+    public function allowsForUser(?UserInterface $user, string $attribute, mixed $subject = null): bool
+    {
         if (! $user) {
             return false;
         }

@@ -32,6 +32,9 @@ class Container implements ContainerInterface
     /** @var array<string, array<string, list<string>>> */
     private array $hooks = [];
 
+    /** @var list<array{class: string, scope: string}> */
+    private array $resolvingStack = [];
+
     public function get(string $id): object
     {
         if (isset($this->instances[$id])) {
@@ -138,39 +141,64 @@ class Container implements ContainerInterface
      */
     private function resolve(string $className): object
     {
+        $scope = $this->scopes[$className] ?? 'singleton';
+        if (in_array($scope, ['request', 'job'], true)) {
+            foreach ($this->resolvingStack as $parent) {
+                if (in_array($parent['scope'], ['singleton', 'worker'], true)) {
+                    throw new RuntimeException(
+                        "Captive dependency detected: {$parent['scope']}-scoped service {$parent['class']} cannot depend on {$scope}-scoped service {$className}."
+                    );
+                }
+            }
+        }
+
         try {
             $reflection = new ReflectionClass($className);
         } catch (ReflectionException $e) {
             throw new RuntimeException("Class not found: {$className}", 0, $e);
         }
 
-        $constructor = $reflection->getConstructor();
+        $this->resolvingStack[] = ['class' => $className, 'scope' => $scope];
 
-        if ($constructor === null) {
-            $instance = new $className;
-        } else {
-            $parameters = $constructor->getParameters();
-            $dependencies = [];
+        try {
+            $constructor = $reflection->getConstructor();
 
-            foreach ($parameters as $parameter) {
-                $type = $parameter->getType();
+            if ($constructor === null) {
+                $instance = new $className;
+            } else {
+                $parameters = $constructor->getParameters();
+                $dependencies = [];
 
-                if (! $type instanceof \ReflectionNamedType || $type->isBuiltin()) {
-                    throw new RuntimeException("Cannot resolve builtin, union, or mixed type for parameter {$parameter->getName()} in {$className}");
+                foreach ($parameters as $parameter) {
+                    $type = $parameter->getType();
+
+                    if (! $type instanceof \ReflectionNamedType || $type->isBuiltin()) {
+                        if ($parameter->isDefaultValueAvailable()) {
+                            $dependencies[] = $parameter->getDefaultValue();
+                            continue;
+                        }
+
+                        throw new RuntimeException("Cannot resolve builtin, union, or mixed type for parameter {$parameter->getName()} in {$className}");
+                    }
+
+                    $dependencyClassName = $type->getName();
+                    if (! $this->has($dependencyClassName) && $parameter->isDefaultValueAvailable()) {
+                        $dependencies[] = $parameter->getDefaultValue();
+                        continue;
+                    }
+
+                    $dependencies[] = $this->get($dependencyClassName);
                 }
 
-                $dependencyClassName = $type->getName();
-                $dependencies[] = $this->get($dependencyClassName);
+                $instance = $reflection->newInstanceArgs($dependencies);
             }
-
-            $instance = $reflection->newInstanceArgs($dependencies);
+        } finally {
+            array_pop($this->resolvingStack);
         }
 
         // Cache instance based on scope strategy (Singleton logic for now)
         // In v0.2, if it's 'prototype', we wouldn't cache it.
         // But for 'singleton' and 'worker', we cache it until reset.
-        $scope = $this->scopes[$className] ?? 'singleton';
-
         if ($scope !== 'prototype') {
             $this->instances[$className] = $instance;
 

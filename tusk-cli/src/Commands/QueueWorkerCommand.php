@@ -9,7 +9,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Tusk\Cli\Attribute\AsCommand;
 use Tusk\Contracts\Attributes\Service;
 use Tusk\Contracts\Container\ContainerInterface;
+use Tusk\Contracts\Runtime\Jobs\JobContext;
+use Tusk\Contracts\Runtime\Jobs\JobHandlerInterface;
 use Tusk\Events\Queue\QueueInterface;
+use Tusk\Runtime\Jobs\JobHandlerRegistry;
 use Tusk\Runtime\Observability\RuntimeObservability;
 
 #[Service]
@@ -20,6 +23,7 @@ class QueueWorkerCommand extends Command
         private ContainerInterface $container,
         private ?LoggerInterface $logger = null,
         private ?RuntimeObservability $observability = null,
+        private ?JobHandlerRegistry $jobHandlers = null,
     ) {
         parent::__construct();
     }
@@ -50,13 +54,7 @@ class QueueWorkerCommand extends Command
                 $this->observability?->jobStarted($jobClass, (string) $job['id']);
 
                 try {
-                    $jobInstance = $this->container->has($jobClass)
-                        ? $this->container->get($jobClass)
-                        : new $jobClass($job['payload']);
-
-                    if (method_exists($jobInstance, 'handle')) {
-                        $jobInstance->handle($job['payload']);
-                    }
+                    $this->processJob($job);
 
                     $queue->complete($job['id']);
                     $jobSucceeded = true;
@@ -78,5 +76,55 @@ class QueueWorkerCommand extends Command
 
         /** @phpstan-ignore-next-line */
         return self::SUCCESS;
+    }
+
+    /**
+     * @param array<string, mixed> $job
+     */
+    public function processJob(array $job): void
+    {
+        $jobNameOrClass = (string) ($job['job_class'] ?? '');
+        $handler = $this->resolveJobHandler($jobNameOrClass);
+
+        $rawPayload = $job['payload'] ?? '{}';
+        $payload = is_string($rawPayload)
+            ? $rawPayload
+            : json_encode($rawPayload, JSON_THROW_ON_ERROR);
+
+        $context = new JobContext(
+            (string) ($job['id'] ?? ''),
+            (string) ($job['queue'] ?? 'default'),
+            $jobNameOrClass,
+            $payload,
+            is_array($job['headers'] ?? null) ? $job['headers'] : [],
+        );
+
+        $handler->handle($context);
+    }
+
+    private function resolveJobHandler(string $jobNameOrClass): JobHandlerInterface
+    {
+        $registry = $this->jobHandlers;
+        if ($registry === null && $this->container->has(JobHandlerRegistry::class)) {
+            $resolved = $this->container->get(JobHandlerRegistry::class);
+            if ($resolved instanceof JobHandlerRegistry) {
+                $registry = $resolved;
+            }
+        }
+
+        if ($registry === null) {
+            throw new \RuntimeException('JobHandlerRegistry is required to execute queued jobs.');
+        }
+
+        $handlerClass = in_array($jobNameOrClass, $registry->handlers(), true)
+            ? $jobNameOrClass
+            : $registry->handlerClass($jobNameOrClass);
+
+        $handler = $this->container->get($handlerClass);
+        if (! $handler instanceof JobHandlerInterface) {
+            throw new \UnexpectedValueException("Registered job handler '{$handlerClass}' must implement JobHandlerInterface.");
+        }
+
+        return $handler;
     }
 }

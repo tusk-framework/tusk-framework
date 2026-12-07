@@ -2,19 +2,21 @@
 
 namespace Tusk\Security\Middleware;
 
+use Psr\Http\Message\ResponseInterface as Response;
+use Psr\Http\Message\ServerRequestInterface as Request;
+use Psr\Http\Server\MiddlewareInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 use ReflectionClass;
+use Tusk\Contracts\Attributes\Service;
 use Tusk\Security\Attribute\Authenticated;
 use Tusk\Security\Attribute\Can;
 use Tusk\Security\Authorization\Gate;
 use Tusk\Security\Contract\GuardInterface;
-use Psr\Http\Message\ServerRequestInterface as Request;
-use Psr\Http\Message\ResponseInterface as Response;
-use Psr\Http\Server\MiddlewareInterface;
-use Psr\Http\Server\RequestHandlerInterface;
-use Tusk\Contracts\Attributes\Service;
+use Tusk\Security\Contract\StatelessGuardInterface;
+use Tusk\Security\Contract\UserInterface;
 use Tusk\Web\Http\HttpException;
 
-#[Service]
+#[Service(scope: 'request')]
 class SecurityMiddleware implements MiddlewareInterface
 {
     public function __construct(
@@ -24,42 +26,47 @@ class SecurityMiddleware implements MiddlewareInterface
 
     public function process(Request $request, RequestHandlerInterface $handler): Response
     {
-        // Ideally, we would inspect the route handler here to find Attributes.
-        // For this v0.1 implementation, we assume the handler is resolved and available via request attribute
-        // or we rely on the Router to pass reflection info.
-
-        // This is a simplified version. In a real implementation we need access to the matched route's controller/action.
         $controller = $request->getAttribute('_controller') ?? null;
         $action = $request->getAttribute('_action') ?? null;
 
-        if ($controller && $action) {
-            $this->checkAttributes($controller, $action);
+        $user = $this->guard instanceof StatelessGuardInterface
+            ? $this->guard->authenticateRequest($request)
+            : $this->guard->user();
+
+        if ($user !== null) {
+            $request = $request->withAttribute(UserInterface::class, $user);
+        }
+
+        if (is_string($controller) && is_string($action) && $controller !== '' && $action !== '') {
+            $this->checkAttributes($controller, $action, $user);
         }
 
         return $handler->handle($request);
     }
 
-    private function checkAttributes(string $controller, string $action): void
+    private function checkAttributes(string $controller, string $action, ?UserInterface $user): void
     {
         $class = new ReflectionClass($controller);
         $method = $class->getMethod($action);
 
         $attributes = array_merge(
-            $class->getAttributes(),
-            $method->getAttributes()
+            $class->getAttributes(Authenticated::class),
+            $class->getAttributes(Can::class),
+            $method->getAttributes(Authenticated::class),
+            $method->getAttributes(Can::class),
         );
 
         foreach ($attributes as $attribute) {
             $inst = $attribute->newInstance();
 
             if ($inst instanceof Authenticated) {
-                if (! $this->guard->check()) {
+                if ($user === null) {
                     throw new HttpException(401, 'Unauthenticated');
                 }
             }
 
             if ($inst instanceof Can) {
-                if (! $this->gate->allows($inst->ability, $inst->subject)) {
+                if (! $this->gate->allowsForUser($user, $inst->ability, $inst->subject)) {
                     throw new HttpException(403, 'Unauthorized');
                 }
             }

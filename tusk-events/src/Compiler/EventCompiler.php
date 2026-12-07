@@ -73,6 +73,13 @@ class EventCompiler
 
     public function compile(array $listenerMap, string $namespace = 'Tusk\Compiled', string $className = 'CompiledListenerProvider'): string
     {
+        if (! preg_match('/^[A-Za-z_][A-Za-z0-9_\\\\]*$/', $namespace)) {
+            throw new \InvalidArgumentException("Invalid compiled event namespace: {$namespace}");
+        }
+        if (! preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $className)) {
+            throw new \InvalidArgumentException("Invalid compiled event class name: {$className}");
+        }
+
         $code = "<?php\n\n";
         $code .= "namespace $namespace;\n\n";
         $code .= "use Tusk\\Events\\ListenerProvider;\n";
@@ -85,11 +92,12 @@ class EventCompiler
         $code .= "        parent::__construct(\$container, [\n";
         
         foreach ($listenerMap as $eventClass => $listeners) {
-            $code .= "            '$eventClass' => [\n";
+            $eventExport = var_export((string) $eventClass, true);
+            $code .= "            {$eventExport} => [\n";
             foreach ($listeners as $listener) {
-                $service = $listener[0];
-                $method = $listener[1];
-                $code .= "                ['$service', '$method'],\n";
+                $serviceExport = var_export((string) $listener[0], true);
+                $methodExport = var_export((string) $listener[1], true);
+                $code .= "                [{$serviceExport}, {$methodExport}],\n";
             }
             $code .= "            ],\n";
         }

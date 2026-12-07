@@ -89,6 +89,13 @@ class CommandCompiler
 
     public function compile(array $commands, string $namespace = 'Tusk\Compiled', string $className = 'CompiledCommandRegistry'): string
     {
+        if (! preg_match('/^[A-Za-z_][A-Za-z0-9_\\\\]*$/', $namespace)) {
+            throw new \InvalidArgumentException("Invalid compiled command namespace: {$namespace}");
+        }
+        if (! preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $className)) {
+            throw new \InvalidArgumentException("Invalid compiled command class name: {$className}");
+        }
+
         $code = "<?php\n\n";
         $code .= "namespace $namespace;\n\n";
 
@@ -98,9 +105,10 @@ class CommandCompiler
         $code .= "        return [\n";
 
         foreach ($commands as $name => $info) {
-            $class = $info['class'];
-            $desc = addslashes($info['description']);
-            $code .= "            '$name' => ['class' => '$class', 'description' => '$desc'],\n";
+            $nameExport = var_export((string) $name, true);
+            $classExport = var_export((string) $info['class'], true);
+            $descExport = var_export((string) $info['description'], true);
+            $code .= "            {$nameExport} => ['class' => {$classExport}, 'description' => {$descExport}],\n";
         }
 
         $code .= "        ];\n";
