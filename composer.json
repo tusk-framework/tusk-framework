@@ -38,7 +38,7 @@
         "spiral/roadrunner-jobs": "^4.6.3",
         "spiral/roadrunner-kv": "^4.0",
         "spiral/roadrunner-metrics": "^3.0",
-        "roadrunner-php/app-logger": "^1.0",
+        "roadrunner-php/app-logger": "^1.0 || ^2.0",
         "roadrunner-php/lock": "^1.0"
     },
     "bin": [
